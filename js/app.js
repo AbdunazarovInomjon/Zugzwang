@@ -1,6 +1,6 @@
 import { Chess } from '../vendor/chess.js';
 import { Stockfish, ask, onDownload } from './engines.js';
-import { winPct, showScore, LABELS, isError, judge, gameAccuracy, playLine, numbered, explain, humanNote, splitPgn, tag, sideName, setupProblem } from './review.js';
+import { winPct, showScore, LABELS, isError, judge, gameAccuracy, playLine, numbered, explain, humanNote, splitPgn, tag, sideName, setupProblem, isSacrifice } from './review.js';
 import { toCanvas, findBoard, readSquares } from './picture.js';
 
 const $ = id => document.getElementById(id);
@@ -45,10 +45,32 @@ function makeNode(parent, san, uci, fen) {
   return n;
 }
 
-function verdict(n) {
-  if (!n.parent?.ev || !n.ev) return null;
-  return judge(n.parent.ev, n.ev, n.uci, n.parent.fen.split(' ')[1] === 'w', n.parent.legal);
+let openings = {};
+fetch(new URL('../data/openings.json', import.meta.url)).then(r => r.json()).then(d => { openings = d; later(); }).catch(() => {});
+const bookKey = n => (n.key ??= n.fen.split(' ').slice(0, 4).join(' '));
+function inBook(n) { // known moves all the way from the start
+  for (; n.parent; n = n.parent) if (!openings[bookKey(n.parent)]?.split(' ').includes(n.uci)) return false;
+  return true;
 }
+
+function verdict(n) {
+  const p = n.parent;
+  if (!p?.ev || !n.ev) return null;
+  if (n.verdict && n.verdict.from === p.ev && n.verdict.to === n.ev && n.verdict.book === openings) return n.verdict;
+  const last = p.parent && verdict(p)?.label;
+  const captured = p.parent && /x/.test(p.san);
+  n.verdict = judge(p.ev, n.ev, n.uci, p.fen.split(' ')[1] === 'w', {
+    legal: p.legal,
+    check: p.check,
+    book: inBook(n),
+    sacrifice: () => (n.sacrifice ??= isSacrifice(p.fen, n.uci)),
+    recapture: captured && p.uci.slice(2, 4) === n.uci.slice(2, 4),
+    slip: last === 'mistake' || last === 'blunder',
+  });
+  return Object.assign(n.verdict, { from: p.ev, to: n.ev, book: openings });
+}
+
+const mark = label => el('span', { className: 'mark ' + label, title: LABELS[label][0] }, LABELS[label][1]);
 
 function loadPgn(pgn, me) {
   const c = new Chess();
@@ -154,29 +176,40 @@ async function runPass() {
   const id = ++pass, g = game;
   pool.forEach(e => e.quit());
   pool = [];
-  const todo = g.main.filter(n => !n.over);
+  const all = g.main.filter(n => !n.over);
   if (g.main.length < 2) { $('progress').hidden = true; return; }
   const ms = +$('speed').value;
-  const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 2, todo.length));
-  let next = 0, done = 0;
-  const show = () => {
-    $('progress').hidden = done >= todo.length;
-    $('progress').firstElementChild.style.width = 100 * done / todo.length + '%';
-    $('progress').lastElementChild.textContent = `Reviewed ${done} of ${todo.length} positions`;
-  };
-  show();
+  const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 2, all.length));
   const engines = pool = Array.from({ length: count }, () => new Stockfish('lite', 32));
-  await Promise.all(engines.map(async e => {
-    while (id === pass && next < todo.length) {
-      const n = todo[next++];
-      const r = await e.go(n.fen, `movetime ${ms}`, { cancelled: () => id !== pass });
-      if (id !== pass) return;
-      if (r?.pvs.length && (!n.ev || r.depth >= n.ev.depth)) n.ev = r;
-      done++;
-      show();
-      later();
-    }
-  })).catch(e => { if (id === pass) say(`Stockfish could not start: ${e.message}`); });
+  const search = async (todo, time, text) => {
+    let next = 0, done = 0;
+    const show = () => {
+      $('progress').hidden = done >= todo.length;
+      $('progress').firstElementChild.style.width = 100 * done / todo.length + '%';
+      $('progress').lastElementChild.textContent = text(done, todo.length);
+    };
+    show();
+    await Promise.all(engines.map(async e => {
+      while (id === pass && next < todo.length) {
+        const n = todo[next++];
+        const r = await e.go(n.fen, `movetime ${time}`, { lines: 2, cancelled: () => id !== pass });
+        if (id !== pass) return;
+        if (r?.pvs.length && (!n.ev || r.depth >= n.ev.depth)) n.ev = r;
+        done++;
+        show();
+        later();
+      }
+    }));
+  };
+  try {
+    await search(all, ms, (k, of) => `Reviewed ${k} of ${of} positions`);
+    // A big swing is either a real mistake or a search that was too short, so look again for longer.
+    const swings = new Set();
+    g.main.forEach((n, i) => {
+      if (i && Math.abs(winPct(n.ev?.pvs[0]) - winPct(n.parent.ev?.pvs[0])) >= 8) for (const x of [n.parent, n]) if (!x.over) swings.add(x);
+    });
+    if (id === pass && swings.size) await search([...swings], ms * 3, (k, of) => `Double-checking the big moments, ${k} of ${of}`);
+  } catch (e) { if (id === pass) say(`Stockfish could not start: ${e.message}`); }
   if (id === pass) { engines.forEach(e => e.quit()); pool = []; }
 }
 
@@ -278,26 +311,37 @@ function drawBoard() {
   b.append(svg('svg', { viewBox: '0 0 8 8', id: 'arrows' }));
 }
 
+// Lines worth an arrow: the best one, then others nearly as good, each fainter.
+const ARROWS = [{ opacity: .95, w: .1 }, { opacity: .5, w: .075 }, { opacity: .32, w: .06 }];
+function goodLines(n) {
+  const info = n.live ?? n.ev, white = n.fen.split(' ')[1] === 'w';
+  if (n.over || !info?.pvs[0]?.pv) return [];
+  const own = l => (white ? winPct(l) : 100 - winPct(l));
+  return info.pvs.map((l, i) => (i < 3 && l.pv && own(info.pvs[0]) - own(l) < 5 ? { ...l, i } : null)).filter(Boolean);
+}
+
 function drawArrow() {
   const host = $('arrows'), v = verdict(cur);
   if (!host) return;
   host.replaceChildren();
-  $('board').querySelector('.badge')?.remove();
-  if (v && isError(v.label)) cell(cur.uci.slice(2, 4)).append(el('span', { className: 'badge ' + v.label }, LABELS[v.label][1]));
-  const uci = v && isError(v.label) ? cur.parent.ev.pvs[0]?.pv?.[0] : cur.ev?.pvs[0]?.pv?.[0];
-  if (!uci || picked) return;
+  $('board').querySelector('.mark')?.remove();
+  if (v) cell(cur.uci.slice(2, 4)).append(mark(v.label));
+  if (picked) return;
   const p = s => { let i = squareIndex(s); if (flipped) i = 63 - i; return [(i & 7) + .5, (i >> 3) + .5]; };
-  const [x1, y1] = p(uci.slice(0, 2)), [x2, y2] = p(uci.slice(2, 4));
-  const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
-  const at = (f, s) => `${x1 + ux * f - uy * s},${y1 + uy * f + ux * s}`;
-  const h = len - .1, n = h - .42;
-  host.append(svg('polygon', { points: [at(.25, .09), at(n, .09), at(n, .26), at(h, 0), at(n, -.26), at(n, -.09), at(.25, -.09)].join(' '), fill: '#0b3f3b', opacity: .82, stroke: '#fff', 'stroke-width': .03 }));
+  for (const { pv: [uci], i } of goodLines(cur).reverse()) { // strongest last, so it lies on top
+    const { opacity, w } = ARROWS[i];
+    const [x1, y1] = p(uci.slice(0, 2)), [x2, y2] = p(uci.slice(2, 4));
+    const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+    const at = (f, s) => `${x1 + ux * f - uy * s},${y1 + uy * f + ux * s}`;
+    const h = len - .08, n = h - w * 4;
+    host.append(svg('polygon', { points: [at(.25, w), at(n, w), at(n, w * 2.7), at(h, 0), at(n, -w * 2.7), at(n, -w), at(.25, -w)].join(' '), fill: '#0a3fd0', opacity, stroke: '#fff', 'stroke-width': .035, 'stroke-linejoin': 'round' }));
+  }
 }
 
 function moveButton(n, text) {
   const v = verdict(n), bad = v && isError(v.label);
   const b = el('button', { className: n === cur ? 'on' : '', title: v ? LABELS[v.label][0] : '' },
-    el('span', { className: bad ? v.label : '' }, text + (bad ? LABELS[v.label][1] : '')),
+    el('span', { className: bad ? v.label : '' }, text), v ? mark(v.label) : '',
     n.ev ? el('small', {}, showScore(n.ev.pvs[0])) : '');
   b.onclick = () => select(n);
   return b;
@@ -371,7 +415,7 @@ function drawNote() {
   }
   const title = el('h2', {}, numbered(cur.parent.fen, cur.san));
   if (!v) { host.replaceChildren(title, el('p', {}, 'Stockfish is looking at this move…')); return; }
-  title.append(' ', el('span', { className: v.label }, LABELS[v.label][0].toLowerCase()));
+  title.append(' ', mark(v.label), ' ', el('span', { className: v.label }, LABELS[v.label][0].toLowerCase()));
   const kids = [title, el('p', {}, explain(cur.parent, { ...cur, verdict: v }).join(' '))];
   const best = cur.parent.ev.pvs[0]?.pv;
   if (isError(v.label) && best) {
@@ -387,8 +431,9 @@ function drawLines() {
   const info = cur.live ?? cur.ev;
   $('depth').textContent = cur.over ? '' : info ? `depth ${info.depth}` : 'starting…';
   if (cur.over) { $('pvs').replaceChildren(el('li', {}, el('b', {}, cur.ev.pvs[0].over), el('span', { className: 'wait' }, 'The game ends here.'))); return; }
+  const drawn = goodLines(cur);
   $('pvs').replaceChildren(...(info?.pvs ?? []).map((l, i) => {
-    const li = el('li', { className: open === i ? 'open' : '' }, el('b', {}, showScore(l)), el('div', {}, ...lineButtons(cur.fen, l.pv, cur, open === i ? 24 : 10)));
+    const li = el('li', { className: open === i ? 'open' : '' }, el('b', {}, el('i', { style: `opacity:${drawn.some(d => d.i === i) ? ARROWS[i].opacity : 0}` }), showScore(l)), el('div', {}, ...lineButtons(cur.fen, l.pv, cur, open === i ? 24 : 10)));
     li.firstChild.title = 'Show the whole line';
     li.firstChild.style.cursor = 'pointer';
     li.firstChild.onclick = () => { open = open === i ? null : i; drawLines(); };
@@ -483,16 +528,16 @@ function drawGraph() {
   const pts = main.map((n, i) => n.ev ? [x(i), y(winPct(n.ev.pvs[0]))] : null).filter(Boolean);
   if (pts.length > 1) s.append(svg('polygon', { points: `${pts[0][0]},${h} ${pts.map(p => p.join()).join(' ')} ${pts.at(-1)[0]},${h}`, fill: '#f0eee4' }));
   s.append(svg('line', { x1: 0, x2: w, y1: h / 2, y2: h / 2, stroke: '#8a9691', 'stroke-width': 1 }));
-  const tone = { inaccuracy: '#e0a92a', mistake: '#e8642f', blunder: '#d3202c' };
+  const tone = { brilliant: '#12a594', great: '#3f7fd6', inaccuracy: '#e0a92a', mistake: '#e8642f', miss: '#e0558a', blunder: '#d3202c' };
   main.forEach((n, i) => {
     const v = verdict(n);
-    if (v && isError(v.label)) s.append(svg('circle', { cx: x(i), cy: y(winPct(n.ev.pvs[0])), r: 5, fill: tone[v.label], stroke: '#fff', 'stroke-width': 1.5 }));
+    if (tone[v?.label]) s.append(svg('circle', { cx: x(i), cy: y(winPct(n.ev.pvs[0])), r: 5, fill: tone[v.label], stroke: '#fff', 'stroke-width': 1.5 }));
   });
   const here = pathTo(cur).findLast(n => main.includes(n)), k = main.indexOf(here);
   s.append(svg('line', { x1: x(k), x2: x(k), y1: 0, y2: h, stroke: 'var(--play)', 'stroke-width': 2 }));
   hover(s, $('graph').querySelector('.tip'), main.length, x, i => {
     const n = main[i], v = verdict(n);
-    return (i ? numbered(main[i - 1].fen, n.san) : 'Start') + (n.ev ? `  ${showScore(n.ev.pvs[0])}` : '') + (v && isError(v.label) ? `, ${v.label}` : '');
+    return (i ? numbered(main[i - 1].fen, n.san) : 'Start') + (n.ev ? `  ${showScore(n.ev.pvs[0])}` : '') + (v ? `, ${LABELS[v.label][0].toLowerCase()}` : '');
   }, i => select(main[i]));
 }
 
@@ -508,12 +553,12 @@ function drawSummary() {
     c[v] = (c[v] || 0) + 1;
   });
   const acc = gameAccuracy(main.map(n => winPct(n.ev.pvs[0])), main[0].fen.split(' ')[1] === 'w');
-  const row = (name, f, cls = '') => el('tr', { className: cls }, el('th', { scope: 'row' }, name), el('td', {}, f('w')), el('td', {}, f('b')));
+  const row = (name, f, cls = '') => el('tr', { className: cls }, el('th', { scope: 'row' }, ...[name].flat()), el('td', {}, f('w')), el('td', {}, f('b')));
   host.replaceChildren(el('div', { className: 'head' }, el('h2', {}, 'Summary')),
     el('table', {}, el('tbody', {},
       el('tr', {}, el('th'), el('th', { scope: 'col' }, game.names.w), el('th', { scope: 'col' }, game.names.b)),
       row('Accuracy, Lichess formula', s => acc[s] == null ? 'n/a' : acc[s].toFixed(0) + '%', 'big'),
-      ...['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'].map(l => row({ best: 'Best moves', excellent: 'Excellent', good: 'Good', inaccuracy: 'Inaccuracies', mistake: 'Mistakes', blunder: 'Blunders' }[l], s => String(count[s][l] || 0))))));
+      ...Object.keys(LABELS).filter(l => l !== 'forced' || count.w[l] || count.b[l]).map(l => row([mark(l), ' ' + LABELS[l][0]], s => String(count[s][l] || 0))))));
 }
 
 function drawPlayers() {

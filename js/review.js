@@ -17,20 +17,43 @@ export function showScore(s) {
   return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(Math.abs(v) >= 10 ? 1 : 2);
 }
 
+// name, mark, sentence for the note
 export const LABELS = {
-  best: ['Best', ''], excellent: ['Excellent', ''], good: ['Good', ''], forced: ['Only move', ''],
-  inaccuracy: ['Inaccuracy', '?!'], mistake: ['Mistake', '?'], blunder: ['Blunder', '??'],
+  brilliant: ['Brilliant', '!!'], great: ['Great', '!'], best: ['Best', '★'], excellent: ['Excellent', '✓✓'], good: ['Good', '✓'],
+  book: ['Book', 'B'], forced: ['Only move', '→'],
+  inaccuracy: ['Inaccuracy', '?!'], mistake: ['Mistake', '?'], miss: ['Miss', '✕'], blunder: ['Blunder', '??'],
 };
-export const isError = l => l === 'inaccuracy' || l === 'mistake' || l === 'blunder';
+export const isError = l => l === 'inaccuracy' || l === 'mistake' || l === 'miss' || l === 'blunder';
 
 // before / after: evaluations { pvs:[{cp|mate,pv}] }; loss is in win-chance points for the mover.
-export function judge(before, after, uci, white, legalCount) {
-  const a = winPct(before.pvs[0]), b = winPct(after.pvs[0]);
-  const loss = Math.max(0, white ? a - b : b - a);
-  if (legalCount === 1) return { loss: 0, label: 'forced' };
-  if (before.pvs[0]?.pv?.[0] === uci) return { loss: 0, label: 'best' };
-  const label = loss < 2 ? 'excellent' : loss < 5 ? 'good' : loss < 10 ? 'inaccuracy' : loss < 15 ? 'mistake' : 'blunder';
-  return { loss, label };
+// facts: { legal, check, book, sacrifice, recapture, slip } about the move:
+//   legal      number of legal moves there were
+//   check      the mover was in check
+//   book       the move is known opening theory
+//   sacrifice  a function that says whether the move gives up material
+//   recapture  it takes back on the square where the opponent just captured
+//   slip       the opponent's last move was a mistake or a blunder
+export function judge(before, after, uci, white, facts) {
+  const own = s => (white ? winPct(s) : 100 - winPct(s));
+  const was = own(before.pvs[0]), now = own(after.pvs[0]);
+  const isBest = before.pvs[0]?.pv?.[0] === uci;
+  const loss = isBest ? 0 : Math.max(0, was - now);
+  const as = label => ({ loss, label });
+  if (facts.legal === 1) return as('forced');
+  if (facts.book && loss < 10) return as('book');
+  if (loss < 2) {
+    const other = before.pvs.find(l => l.pv?.[0] !== uci);
+    // Brilliant: a sound sacrifice, in a game that was not already won without it.
+    if (now >= 50 && other && own(other) < 97 && facts.sacrifice?.()) return as('brilliant');
+    // Great: the only move that keeps the result, unless it only takes a piece back or answers a check.
+    if (isBest && other && was - own(other) >= 10 && !facts.recapture && !facts.check && !after.pvs[0].over) return as('great');
+    return as(isBest ? 'best' : 'excellent');
+  }
+  if (loss < 5) return as('good');
+  if (loss < 10) return as('inaccuracy');
+  // Miss: the opponent slipped, and the chance was let go without ending up worse.
+  if (facts.slip && now >= 45) return as('miss');
+  return as(loss < 15 ? 'mistake' : 'blunder');
 }
 
 export const moveAccuracy = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669 + 1));
@@ -71,6 +94,28 @@ export function material(fen) {
   return v;
 }
 
+// Material the side to move can win by captures on one square, cheapest piece first.
+function exchange(chess, square) {
+  const take = chess.moves({ verbose: true }).filter(m => m.to === square && m.captured)
+    .sort((a, b) => (VALUE[a.piece] || 99) - (VALUE[b.piece] || 99))[0];
+  if (!take) return 0;
+  chess.move(take);
+  const won = VALUE[take.captured] - exchange(chess, square);
+  chess.undo();
+  return Math.max(0, won);
+}
+
+// Does the move leave a piece to be taken, for at least a point more than it took?
+export function isSacrifice(before, uci) {
+  const chess = new Chess(before);
+  const m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  if (m.promotion || chess.isCheckmate()) return false;
+  const targets = new Set(chess.moves({ verbose: true }).filter(x => x.captured && VALUE[x.captured] >= 3).map(x => x.to));
+  let hangs = 0;
+  for (const t of targets) hangs = Math.max(hangs, exchange(chess, t));
+  return hangs - (m.captured ? VALUE[m.captured] : 0) >= 1;
+}
+
 // Plays a UCI line and returns its moves with positions.
 export function playLine(fen, ucis, max = 12) {
   const chess = new Chess(fen), out = [];
@@ -109,12 +154,17 @@ export function explain(parent, node) {
   const { label, loss } = node.verdict;
   const bestLine = playLine(parent.fen, best.pv);
   if (!isError(label)) {
-    if (label === 'best') out.push('This is Stockfish’s first choice.');
+    const alt = parent.ev.pvs.find(l => l.pv?.[0] !== node.uci);
+    if (label === 'brilliant') out.push('A sacrifice that works: it gives up material and still keeps the advantage.');
+    else if (label === 'great') out.push(`The only good move here. The next best choice leads to ${showScore(alt)} instead of ${showScore(now)}.`);
+    else if (label === 'book') out.push('A known opening move.');
+    else if (label === 'best') out.push('This is Stockfish’s first choice.');
     else if (label === 'forced') out.push('This was the only legal move.');
     else if (bestLine[0]) out.push(`Fine. Stockfish slightly prefers ${bestLine[0].san}.`);
     return out;
   }
   const reply = playLine(node.fen, now.pv);
+  if (label === 'miss') out.push(`${sideName(!white)} had just slipped, and this lets the chance go.`);
   out.push(`${sideName(white)}’s winning chances fall by ${Math.round(loss)} points, from ${showScore(best)} to ${showScore(now)}.`);
   const theirMate = now.mate !== undefined && now.mate * sign < 0;
   const hadMate = best.mate !== undefined && best.mate * sign > 0;

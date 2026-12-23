@@ -30,10 +30,11 @@ In the repository, open Settings, then Pages. Under "Build and deployment" choos
 | `js/engines.js` | Talks to Stockfish and to the neural-network worker |
 | `js/nn-worker.js` | Runs Maia-3 and the board reader |
 | `js/picture.js` | Finds a board in a picture and reads its squares |
+| `data/openings.json` | Known opening moves, for the "book" mark |
 | `tools/train_board_reader.py` | Trains `models/board.onnx` |
 | `test/` | `node --test` |
 
-Move labels use the drop in winning chances: 5 points is an inaccuracy, 10 a mistake, 15 a blunder. Winning chances and accuracy use the formulas Lichess publishes.
+Every move gets a mark. Errors go by the drop in winning chances: 5 points is an inaccuracy, 10 a mistake, 15 a blunder, and a "miss" is a drop of 10 or more right after the opponent slipped, without ending up worse. "Brilliant" is a sacrifice that works, and "great" is the only good move. Chess.com does not publish its exact rules, so marks can differ from its own. Winning chances and accuracy use the formulas Lichess publishes.
 
 ## Licences
 
@@ -43,6 +44,7 @@ This project is under the AGPL-3.0, because it includes Maia-3. Bundled parts:
 - [Maia-3 5M](https://github.com/CSSLab/maia3), AGPL-3.0, using the ONNX export from [maia3-js 0.2.0](https://www.npmjs.com/package/maia3-js) (MIT)
 - [chess.js 1.4.0](https://github.com/jhlywa/chess.js), BSD-2-Clause
 - [ONNX Runtime Web 1.31.1](https://onnxruntime.ai), MIT
+- Opening moves from [next-maia 1.1.0](https://www.npmjs.com/package/next-maia), MIT
 - Pieces by Colin M.L. Burnett, GPL-2.0 or later
 
 The board reader was trained on pictures drawn with the piece sets in [Lichess's source](https://github.com/lichess-org/lila/tree/master/public/piece).

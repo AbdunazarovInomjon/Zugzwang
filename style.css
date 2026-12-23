@@ -61,8 +61,10 @@ main{padding:22px max(4vw,16px);display:grid;gap:28px;max-width:1360px;margin:au
 .board .dot.cap::after{inset:4%;background:none;border:5px solid #0d3b3888}
 .board .unsure{box-shadow:inset 0 0 0 3px #d9480f}
 .board svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
-.badge{position:absolute;right:-1px;top:-1px;z-index:5;min-width:24px;height:24px;padding:0 4px;border-radius:0 0 0 8px;background:#b3121d;color:#fff;font:700 14px/24px Archivo,sans-serif;text-align:center}
-.badge.inaccuracy{background:#7a5600}.badge.mistake{background:#a83c09}
+.mark{display:inline-block;flex:none;width:22px;height:22px;border-radius:50%;background:#5c6b67;color:#fff!important;font:700 13px/22px Archivo,"Segoe UI Symbol",sans-serif;letter-spacing:-.5px;text-align:center;vertical-align:middle}
+.mark.brilliant{background:#0b8577}.mark.great{background:#2f6bc4}.mark.best{background:#3f7d1e}.mark.excellent{background:#4f8a2c;font-size:11px;letter-spacing:-3px;text-indent:-3px}.mark.good{background:#6b7f55}
+.mark.book{background:#8a5a32}.mark.inaccuracy{background:#a87400}.mark.mistake{background:#cf5410}.mark.miss{background:#c43a70}.mark.blunder{background:#b3121d}
+.board .mark{position:absolute;right:2px;top:2px;z-index:5;width:38%;height:38%;display:grid;place-items:center;font-size:clamp(11px,1.5vw,17px);line-height:1;border:2px solid #fff}
 #promo{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;gap:6px;background:#0d3b38cc!important}
 #promo button{width:64px;height:64px;position:relative;background:var(--sq-l)}
 .nav{padding:10px 0 0 32px}
@@ -82,10 +84,11 @@ svg text{font-size:13px;fill:var(--dim);font-family:inherit}
 #note{background:var(--soft);padding:16px 18px;border-radius:6px;min-height:118px}
 #note h2{font-size:24px;font-stretch:85%;font-weight:800;margin-bottom:6px}
 #note p+p{margin-top:6px}
-.inaccuracy{color:var(--warn)}.mistake{color:var(--bad)}.blunder{color:var(--worst)}.badge.inaccuracy,.badge.mistake,.badge.blunder{color:#fff}
+.inaccuracy{color:var(--warn)}.mistake{color:var(--bad)}.miss{color:light-dark(#a82a5d,#ff8db5)}.blunder{color:var(--worst)}.brilliant{color:light-dark(#0b7a6d,#3fd0bd)}.great{color:light-dark(#2459a8,#86b4ff)}
 #pvs{list-style:none;margin:0;padding:0;min-height:138px}
-#pvs li{display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;border-bottom:1px solid var(--line);padding:4px 0;align-items:start}
-#pvs li>b{padding:6px 0;font-variant-numeric:tabular-nums}
+#pvs li{display:grid;grid-template-columns:80px minmax(0,1fr);gap:10px;border-bottom:1px solid var(--line);padding:4px 0;align-items:start}
+#pvs li>b i{display:inline-block;width:10px;height:10px;border-radius:2px;background:light-dark(#0a3fd0,#6d95ff);margin-right:7px}
+#pvs li>b{white-space:nowrap;padding:6px 0;font-variant-numeric:tabular-nums}
 #pvs div{height:36px;overflow:hidden;display:flex;flex-wrap:wrap}
 #pvs li.open div{height:auto}
 #pvs button,#moves button{border:0;background:none;min-height:36px;padding:4px 5px;font-weight:400;border-radius:4px}
@@ -104,8 +107,8 @@ svg text{font-size:13px;fill:var(--dim);font-family:inherit}
 #progress span{position:relative;font-size:14px;line-height:28px;padding-left:10px}
 #moves{max-height:260px;overflow-y:auto;position:relative;display:grid;grid-template-columns:44px 1fr 1fr;align-items:center;padding-top:6px}
 #moves>span{color:var(--dim);font-size:14px;text-align:right;padding-right:8px;font-variant-numeric:tabular-nums}
-#moves button{text-align:left;display:flex;justify-content:space-between;gap:6px;font-weight:500}
-#moves button small{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;font-weight:400}
+#moves button{text-align:left;display:flex;align-items:center;gap:7px;font-weight:500}
+#moves button small{margin-left:auto;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;font-weight:400}
 #moves button.on{background:var(--band);color:var(--band-ink)}
 #moves button.on *{color:inherit}
 #moves .var{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;border-left:3px solid var(--best);padding-left:6px;font-size:15px}

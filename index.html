@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zugzwang</title>
+<meta name="description" content="Review your chess games with Stockfish and Maia. Load games from Chess.com, a PGN file or a picture of a board.">
+<link rel="icon" href="pieces/wN.svg">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Zugzwang</h1>
+  <div class="tabs" role="tablist" aria-label="Load a game from">
+    <button role="tab" id="tab-chesscom" aria-controls="from-chesscom" aria-selected="true">Chess.com</button>
+    <button role="tab" id="tab-pgn" aria-controls="from-pgn" aria-selected="false">PGN</button>
+    <button role="tab" id="tab-picture" aria-controls="from-picture" aria-selected="false">Picture</button>
+  </div>
+  <section id="from-chesscom" role="tabpanel" aria-labelledby="tab-chesscom">
+    <form id="user-form">
+      <label for="username">Chess.com username</label>
+      <input id="username" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <button class="go">Get my games</button>
+    </form>
+  </section>
+  <section id="from-pgn" role="tabpanel" aria-labelledby="tab-pgn" hidden>
+    <form id="pgn-form">
+      <label for="pgn-text">Paste a PGN or a FEN</label>
+      <textarea id="pgn-text" rows="2" spellcheck="false"></textarea>
+      <button class="go">Review</button>
+      <label class="file go" for="pgn-file">Open a PGN file</label>
+      <input type="file" id="pgn-file" accept=".pgn,.txt,application/x-chess-pgn,text/plain">
+    </form>
+  </section>
+  <section id="from-picture" role="tabpanel" aria-labelledby="tab-picture" hidden>
+    <div class="row">
+      <label class="file go" for="pic-file">Choose a picture</label>
+      <input type="file" id="pic-file" accept="image/*">
+      <p>Use a screenshot of a flat, on-screen board. You can also paste or drop one anywhere on this page. For finished games and study: Chess.com and Lichess ban engine help during a live game.</p>
+    </div>
+  </section>
+  <p id="status" role="status"></p>
+  <div id="games" hidden></div>
+</header>
+
+<main id="setup" hidden>
+  <div class="crop"><canvas id="pic"></canvas><div id="box"><i></i></div></div>
+  <div class="fix">
+    <h2 id="fix-title">Check the position</h2>
+    <p id="fix-note"></p>
+    <div id="edit-board" class="board"></div>
+    <div id="palette" role="group" aria-label="Piece to place"></div>
+    <div class="row">
+      <label for="to-move">To move</label>
+      <select id="to-move"><option value="w">White</option><option value="b">Black</option></select>
+      <button id="turn-around">Black is at the bottom</button>
+      <button id="use-position" class="go">Analyse this position</button>
+      <button id="cancel-position">Cancel</button>
+    </div>
+  </div>
+</main>
+
+<main id="review">
+  <div class="left">
+    <div class="player" id="top-player"></div>
+    <div class="stage">
+      <div id="bar" role="img" aria-label="Evaluation"><i></i><b></b></div>
+      <div id="board" class="board"></div>
+    </div>
+    <div class="player" id="bottom-player"></div>
+    <div class="row nav">
+      <button id="first" aria-label="First position">«</button>
+      <button id="prev" aria-label="Previous move">‹</button>
+      <button id="next" aria-label="Next move">›</button>
+      <button id="last" aria-label="Last position">»</button>
+      <button id="next-error">Next mistake</button>
+      <button id="flip">Flip board</button>
+    </div>
+    <figure id="graph">
+      <figcaption>White’s winning chances</figcaption>
+      <svg id="graph-svg" height="110" role="img" aria-label="White's winning chances after each move"></svg>
+      <div class="tip" hidden></div>
+    </figure>
+    <section id="summary"></section>
+  </div>
+  <div class="right">
+    <section id="note" aria-live="polite"></section>
+    <section id="moves-box">
+      <div class="head"><h2>Moves</h2>
+        <label for="speed">Time per move</label>
+        <select id="speed"><option value="300">0.3 s</option><option value="1000">1 s</option><option value="3000">3 s</option><option value="8000">8 s</option></select></div>
+      <div id="progress" hidden><i></i><span></span></div>
+      <div id="moves"></div>
+    </section>
+    <section id="lines">
+      <div class="head"><h2>Stockfish lines</h2><span id="depth"></span>
+        <label for="strength">Engine</label>
+        <select id="strength"><option value="lite">Fast</option><option value="full">Full strength (99 MB)</option></select>
+        <button id="pause">Pause</button></div>
+      <ol id="pvs"></ol>
+    </section>
+    <section id="maia">
+      <div class="head"><h2>What humans play here</h2>
+        <label for="rating">Rating</label>
+        <select id="rating"></select></div>
+      <div id="human"></div>
+      <figure id="ladder" hidden>
+        <figcaption>Chance of finding each move, by rating</figcaption>
+        <div class="key"></div>
+        <svg id="ladder-svg" height="150" role="img" aria-label="Chance of each move by rating"></svg>
+        <div class="tip" hidden></div>
+      </figure>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Everything runs in your browser. Your games are not sent anywhere.</p>
+  <p>Built with <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> (GPLv3), <a href="https://github.com/CSSLab/maia3">Maia-3</a> (AGPLv3), <a href="https://github.com/jhlywa/chess.js">chess.js</a>, <a href="https://onnxruntime.ai">ONNX Runtime</a> and pieces by Colin M.L. Burnett (GPLv2+).</p>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

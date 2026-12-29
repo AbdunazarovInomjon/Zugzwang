@@ -9,12 +9,19 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="fx.css">
 </head>
-<body>
+<body data-view="review">
 <header>
   <h1>Zugzwang</h1>
+  <nav aria-label="Pages">
+    <a href="#" id="go-review" aria-current="page">Review</a>
+    <a href="#puzzles" id="go-puzzles">Puzzles</a>
+    <a href="#progress" id="go-progress">My progress</a>
+  </nav>
   <div class="tabs" role="tablist" aria-label="Load a game from">
     <button role="tab" id="tab-chesscom" aria-controls="from-chesscom" aria-selected="true">Chess.com</button>
+    <button role="tab" id="tab-lichess" aria-controls="from-lichess" aria-selected="false">Lichess</button>
     <button role="tab" id="tab-pgn" aria-controls="from-pgn" aria-selected="false">PGN</button>
     <button role="tab" id="tab-picture" aria-controls="from-picture" aria-selected="false">Picture</button>
   </div>
@@ -22,6 +29,13 @@
     <form id="user-form">
       <label for="username">Chess.com username</label>
       <input id="username" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <button class="go">Get my games</button>
+    </form>
+  </section>
+  <section id="from-lichess" role="tabpanel" aria-labelledby="tab-lichess" hidden>
+    <form id="lichess-form">
+      <label for="lichess-name">Lichess username</label>
+      <input id="lichess-name" autocomplete="off" autocapitalize="none" spellcheck="false" required>
       <button class="go">Get my games</button>
     </form>
   </section>
@@ -77,6 +91,7 @@
       <button id="last" aria-label="Last position">»</button>
       <button id="next-error">Next mistake</button>
       <button id="flip">Flip board</button>
+      <button id="sound" aria-pressed="true">Sound on</button>
     </div>
     <figure id="graph">
       <figcaption>White’s winning chances</figcaption>
@@ -87,10 +102,25 @@
   </div>
   <div class="right">
     <section id="note" aria-live="polite"></section>
+    <section id="coach" hidden>
+      <div class="head"><h2>Coach Rook</h2><span id="coach-move"></span>
+        <label><input type="checkbox" id="coach-auto"> Explain every move</label></div>
+      <div id="coach-note" class="rich" aria-live="polite"></div>
+      <details>
+        <summary>Ask Coach Rook</summary>
+        <div id="coach-talk" class="rich"></div>
+        <form id="coach-form" class="row">
+          <label for="coach-question">Your question</label>
+          <input id="coach-question" autocomplete="off" maxlength="1000">
+          <button class="go">Ask</button>
+          <button type="button" id="coach-lessons">Key lessons</button>
+        </form>
+      </details>
+    </section>
     <section id="moves-box">
       <div class="head"><h2>Moves</h2>
-        <label for="speed">Time per move</label>
-        <select id="speed"><option value="300">0.3 s</option><option value="1000">1 s</option><option value="3000">3 s</option><option value="8000">8 s</option></select></div>
+        <label for="speed">Search</label>
+        <select id="speed"><option value="d18">Depth 18</option><option value="d22">Depth 22</option><option value="300">0.3 s</option><option value="1000">1 s</option><option value="3000">3 s</option><option value="8000">8 s</option></select></div>
       <div id="progress" hidden><i></i><span></span></div>
       <div id="moves"></div>
     </section>
@@ -98,7 +128,9 @@
       <div class="head"><h2>Stockfish lines</h2><span id="depth"></span>
         <label for="strength">Engine</label>
         <select id="strength"><option value="lite">Fast</option><option value="full">Full strength (99 MB)</option></select>
-        <button id="pause">Pause</button></div>
+        <button id="pause">Pause</button>
+        <label for="reveal">Best move</label>
+        <select id="reveal"><option value="after">After I move</option><option value="before">Before I move</option></select></div>
       <ol id="pvs"></ol>
     </section>
     <section id="maia">
@@ -116,9 +148,70 @@
   </div>
 </main>
 
+<main id="puzzles">
+  <div class="left"><div id="puzzle-board" class="board"></div></div>
+  <div class="right">
+    <section>
+      <div class="head"><h2>Your puzzle rating</h2><span id="puzzle-level"></span></div>
+      <p id="puzzle-rating"></p>
+      <p id="puzzle-message" role="status"></p>
+      <div id="puzzle-buttons" class="row"></div>
+      <div id="puzzle-themes"></div>
+      <div id="puzzle-recent" aria-hidden="true"></div>
+      <p id="puzzle-stats"></p>
+    </section>
+    <section>
+      <div class="head"><h2>Choose your puzzles</h2></div>
+      <div class="fields">
+        <label for="puzzle-difficulty">Difficulty</label><select id="puzzle-difficulty"></select>
+        <span id="puzzle-fixed-row"><label for="puzzle-fixed">Puzzle rating</label><input id="puzzle-fixed" type="number" min="400" max="3000" step="50"></span>
+        <label for="puzzle-from">From</label>
+        <select id="puzzle-from"><option value="mixed">Lichess and my games</option><option value="lichess">Lichess</option><option value="mine">My missed wins</option></select>
+      </div>
+      <form id="puzzle-set" class="row"><label for="puzzle-own">Set my rating</label><input id="puzzle-own" type="number" min="400" max="3000" required><button>Set</button></form>
+    </section>
+  </div>
+</main>
+
+<main id="mine">
+  <div class="side">
+    <section>
+      <div class="head"><h2>Players</h2></div>
+      <p id="where"></p>
+      <ul id="player-list"></ul>
+      <form id="player-form" class="row">
+        <label for="player-name">Add a username</label>
+        <input id="player-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" required>
+        <label for="player-source">From</label>
+        <select id="player-source"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="pgn">PGN files</option></select>
+        <button class="go">Add</button>
+      </form>
+      <p id="player-status" role="status"></p>
+    </section>
+    <section id="account" hidden>
+      <div class="head"><h2>Account</h2></div>
+      <form id="sign-form">
+        <div id="sign-name-row"><label for="sign-name">Name</label><input id="sign-name" autocomplete="name" maxlength="60"></div>
+        <label for="sign-email">Email</label><input id="sign-email" type="email" autocomplete="email" required>
+        <label for="sign-password">Password, 8 characters or more</label><input id="sign-password" type="password" minlength="8" maxlength="200" required>
+        <div class="row"><button class="go" id="sign-go">Sign in</button><button type="button" id="sign-switch">Create an account</button></div>
+      </form>
+      <div id="signed-in" hidden>
+        <p id="who"></p>
+        <div class="row"><button id="move-games" hidden></button><button id="sign-out">Sign out</button></div>
+        <details><summary>Delete my account</summary>
+          <form id="delete-form" class="row"><label for="delete-password">Your password</label><input id="delete-password" type="password" autocomplete="current-password" required><button>Delete everything</button></form>
+        </details>
+      </div>
+      <p id="sign-status" role="status"></p>
+    </section>
+  </div>
+  <div id="report"></div>
+</main>
+
 <footer>
-  <p>Everything runs in your browser. Your games are not sent anywhere.</p>
-  <p>Built with <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> (GPLv3), <a href="https://github.com/CSSLab/maia3">Maia-3</a> (AGPLv3), <a href="https://github.com/jhlywa/chess.js">chess.js</a>, <a href="https://onnxruntime.ai">ONNX Runtime</a> and pieces by Colin M.L. Burnett (GPLv2+).</p>
+  <p>The engines run in your browser. Your games stay there too, unless you sign in or ask Coach Rook.</p>
+  <p>Built with <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> (GPLv3), <a href="https://github.com/CSSLab/maia3">Maia-3</a> (AGPLv3), <a href="https://github.com/jhlywa/chess.js">chess.js</a>, <a href="https://onnxruntime.ai">ONNX Runtime</a>, <a href="https://animejs.com">Anime.js</a>, puzzles from <a href="https://lichess.org/training">Lichess</a> and pieces by Colin M.L. Burnett (GPLv2+).</p>
 </footer>
 <script type="module" src="js/app.js"></script>
 </body>
